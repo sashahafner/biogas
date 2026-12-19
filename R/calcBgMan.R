@@ -38,6 +38,9 @@ calcBgMan <- function(
   quiet = FALSE
 ){
 
+  temp.std.missing <- missing(temp.std)
+  pres.std.missing <- missing(pres.std)
+
   # Check arguments
   checkArgClassValue(dat, 'data.frame')
   checkArgClassValue(comp, c('data.frame', 'NULL'))
@@ -69,6 +72,13 @@ calcBgMan <- function(
   checkArgClassValue(pres.std, c('integer', 'numeric'))
   checkArgClassValue(unit.temp, 'character')
   checkArgClassValue(unit.pres, 'character')
+
+  if(pres.std.missing && !is.na(pres.std)) {
+    pres.std <- unitConvert(x = pres.std, unit = getOption('unit.pres', 'atm'), to = unit.pres)
+  }
+  if(temp.std.missing && !is.na(temp.std)) {
+    temp.std <- unitConvert(x = temp.std, unit = getOption('unit.temp', 'C'), to = unit.temp)
+  }
 
   dat <- as.data.frame(dat)
   if (is.data.frame(comp)) comp <- as.data.frame(comp)
@@ -139,7 +149,7 @@ calcBgMan <- function(
   
   # For data.struct = 'wide', data and composition names are fixed, added manually in cumBgDataPrep()
   if(data.struct == 'wide') {
-    pres.name <- 'vol'
+    pres.name <- 'pres'
     if(have.comp) {
       comp.name <- 'xCH4'
     }
@@ -240,7 +250,11 @@ calcBgMan <- function(
     # Calculate biogas and methane production. These are actually cumulative volumes, changed below.
     dat$vBg <- vHS - vHSi
     if(have.comp) {
-      dat$vCH4 <- dat$vBg * dat[, comp.name]
+      if(cmethod == 'removed') {
+        dat$vCH4 <- dat$vBg * dat[, comp.name]
+      } else {
+        dat$vCH4 <- vHS * dat[, comp.name]
+      }
     }
   }
     
@@ -256,10 +270,6 @@ calcBgMan <- function(
     # This messy, but needed for calculating vCH4 by diff when this method is used and interval = FALSE
     if(have.comp) {
       t0[, 'vCH4'] <- 0
-  
-      if(cmethod == 'total') {
-        t0[, 'vhsCH4'] <- 0
-      }
     }
       
     dat <- rbindf(dat, t0)
@@ -268,7 +278,7 @@ calcBgMan <- function(
   # Calculate delta t, cumulative/interval volumes, and rates
   dat <- dat[order(dat[, id.name], dat[, time.name]), ]
   dt  <- calcDeltaT(dat, id.name, time.name, quiet)
-  dat <- calcCumVol(dat, id.name, interval, have.comp, cmethod)
+  dat <- calcCumVol(dat, id.name, interval, have.comp, cmethod = 'removed')
   dat <- calcRates(dat, dt, have.comp)
     
   # Drop t0 if not requested (whether originally present or added)

@@ -138,8 +138,7 @@ fitFOM <- function(dat, n.pool = 1,
   }
 
   # If initial B guess is to come from data, calculate it considering lag
-  # Assume init must have a B element
-  if (init['B'] == 'yield') {
+  if ('B' %in% names(init) && init['B'] == 'yield') {
     init['B'] <- 1.1 * max(dat[, resp.name]) - y.shift
     nn <- names(init)
     init <- as.numeric(init)
@@ -169,26 +168,23 @@ fitFOM <- function(dat, n.pool = 1,
 
   # Transform init etc.
   if (trans) {
-    if (is.null(lower) | is.null(upper)) {
-      if (n.pool == 1) {
-        init['k'] <- log10(init['k'])
-      } else {
-        init['k1'] <- log10(init['k1'])
-        init['k2'] <- log10(init['k2'])
-        init['f'] <- logistic(init['f'])
-      }
+    if (n.pool == 1) {
+      if ('k' %in% names(init)) init['k'] <- log10(init['k'])
+      if (!is.null(lower) && 'k' %in% names(lower)) lower['k'] <- log10(lower['k'])
+      if (!is.null(upper) && 'k' %in% names(upper)) upper['k'] <- log10(upper['k'])
     } else {
-      if (n.pool == 1) {
-        lower['k'] <- log10(lower['k'])
-        upper['k'] <- log10(upper['k'])
-      } else {
-        lower['k1'] <- log10(lower['k1'])
-        lower['k2'] <- log10(lower['k2'])
-        lower['f'] <- logistic(lower['f'])
-
-        upper['k1'] <- log10(upper['k1'])
-        upper['k2'] <- log10(upper['k2'])
-        upper['f'] <- logistic(upper['f'])
+      if ('k1' %in% names(init)) init['k1'] <- log10(init['k1'])
+      if ('k2' %in% names(init)) init['k2'] <- log10(init['k2'])
+      if ('f' %in% names(init)) init['f'] <- logit(init['f'])
+      if (!is.null(lower)) {
+        if ('k1' %in% names(lower)) lower['k1'] <- log10(lower['k1'])
+        if ('k2' %in% names(lower)) lower['k2'] <- log10(lower['k2'])
+        if ('f' %in% names(lower)) lower['f'] <- logit(lower['f'])
+      }
+      if (!is.null(upper)) {
+        if ('k1' %in% names(upper)) upper['k1'] <- log10(upper['k1'])
+        if ('k2' %in% names(upper)) upper['k2'] <- log10(upper['k2'])
+        if ('f' %in% names(upper)) upper['f'] <- logit(upper['f'])
       }
     }
   }
@@ -270,7 +266,8 @@ fitFOM <- function(dat, n.pool = 1,
 
   # Add fixed pars to coef.tab
   if (!is.null(fixed)) {
-    fc <- matrix(c(fixed, rep(rep(NA, 3), length(fixed))), nrow = length(fixed), dimnames = list(names(fixed), colnames(coef.tab)))
+    fc <- matrix(NA_real_, nrow = length(fixed), ncol = ncol(coef.tab), dimnames = list(names(fixed), colnames(coef.tab)))
+    fc[, 1] <- fixed
     coef.tab <- rbind(coef.tab, fc)
   }
 
@@ -279,8 +276,9 @@ fitFOM <- function(dat, n.pool = 1,
     tf <- max(t)
     k <- coef.tab['k', 1]
     if (trans) k <- 10^k
-    B <- (y[t == tf] - y.shift) / (1 - exp(-k * (tf - t.shift)))
-    fc <- matrix(c(B, rep(NA, 3)), nrow = 1, dimnames = list('B', colnames(coef.tab)))
+    B <- (y[t == tf][1] - y.shift) / (1 - exp(-k * (tf - t.shift)))
+    fc <- matrix(NA_real_, nrow = 1, ncol = ncol(coef.tab), dimnames = list('B', colnames(coef.tab)))
+    fc[, 1] <- B
     coef.tab <- rbind(coef.tab, fc)
   }
 
@@ -293,7 +291,10 @@ fitFOM <- function(dat, n.pool = 1,
     k <- coef.tab['k', 1]
     k.se <- if (has.se) coef.tab['k', 2] else NA
 
-    if (trans) k <- 10^k
+    if (trans) {
+      k <- 10^k
+      k.se <- log(10) * k * k.se
+    }
     coef <- c(B = B, k = k)
     coef.se <- c(B.se = B.se, k.se = k.se)
     fitted.df <- data.frame(t = t, y = FO1pCalc(t = t, B = B, k = k,
@@ -313,6 +314,9 @@ fitFOM <- function(dat, n.pool = 1,
       f <- logistic(f)
       k1 <- 10^k1
       k2 <- 10^k2
+      f.se <- f * (1 - f) * f.se
+      k1.se <- log(10) * k1 * k1.se
+      k2.se <- log(10) * k2 * k2.se
     }
 
     if (k1 < k2) {

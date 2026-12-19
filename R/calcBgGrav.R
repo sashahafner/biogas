@@ -37,6 +37,9 @@ calcBgGrav <- function(
   quiet = FALSE
 ){
 
+  temp.std.missing <- missing(temp.std)
+  pres.std.missing <- missing(pres.std)
+
   # Check arguments
   checkArgClassValue(dat, 'data.frame')
   checkArgClassValue(comp, c('data.frame', 'NULL'))
@@ -68,6 +71,13 @@ calcBgGrav <- function(
   checkArgClassValue(pres.std, c('integer', 'numeric'))
   checkArgClassValue(unit.temp, 'character')
   checkArgClassValue(unit.pres, 'character')
+
+  if(pres.std.missing && !is.na(pres.std)) {
+    pres.std <- unitConvert(x = pres.std, unit = getOption('unit.pres', 'atm'), to = unit.pres)
+  }
+  if(temp.std.missing && !is.na(temp.std)) {
+    temp.std <- unitConvert(x = temp.std, unit = getOption('unit.temp', 'C'), to = unit.temp)
+  }
 
   dat <- as.data.frame(dat)
   if (is.data.frame(comp)) comp <- as.data.frame(comp)
@@ -165,7 +175,7 @@ calcBgGrav <- function(
   
   # For data.struct = 'wide', data and composition names are fixed, added manually in cumBgDataPrep()
   if(data.struct == 'wide') {
-    vol.name <- 'vol'
+    mass.name <- 'mass'
     xCH4.name <- 'xCH4'
   }
  
@@ -190,12 +200,12 @@ calcBgGrav <- function(
   }
 
   # Calculate biogas production
-  if(any(dat[, 'mass.tot'] < 0)) {
+  if(any(dat[, 'mass.tot'] < 0, na.rm = TRUE)) {
     dat[whichones <- which(dat$mass.tot < 0), 'mass.tot'] <- NA
-    stop('Mass *gain* calculated for one or more observations. See ', 
-         paste('id.name column:', dat[whichones, id.name], ' and time.name column:', 
-               dat[whichones - 1, time.name], 'to', dat[whichones, time.name], sep = ' ', 
-               collapse = ', '), 
+    stop('Mass *gain* calculated for one or more observations. See ',
+         paste('id.name column:', dat[whichones, id.name], ' and time.name column:',
+               dat[pmax(whichones - 1, 1), time.name], 'to', dat[whichones, time.name], sep = ' ',
+               collapse = ', '),
          ' in dat data frame. ')
   }
 
@@ -220,17 +230,22 @@ calcBgGrav <- function(
   }
 
   if(cmethod == 'removed' & !is.null(headspace)[1]) {
-    # Apply initial headspace correction only for times 1 and 2 (i.e., start and 1 following time, one mass loss measurement per reactor)
-    which1and2 <- sort(c(which(starts$start), which(starts$start) + 1) )
-    dat[which1and2, c('vBg', 'vCH4')] <- mass2vol(mass = dat$mass.tot[which1and2], xCH4 = dat[which1and2, xCH4.name], temp = dat[which1and2, temp], pres = dat[which1and2, pres], temp.std = temp.std, pres.std = pres.std, unit.temp = unit.temp, unit.pres = unit.pres, value = 'all', headspace = dat[which1and2, vol.hs.name], headcomp = headcomp, temp.init = temp.init, std.message = FALSE)[, c('vBg', 'vCH4')]
+    # Apply initial headspace correction only for the first two rows within each reactor
+    idx.start <- which(starts$start)
+    idx.next <- idx.start + 1L
+    valid.next <- idx.next <= nrow(dat)
+    valid.next[valid.next] <- dat[idx.next[valid.next], id.name] == dat[idx.start[valid.next], id.name]
+    which1and2 <- sort(c(idx.start, idx.next[valid.next]))
+    dat[which1and2, c('vBg', 'vCH4')] <- mass2vol(mass = dat$mass.tot[which1and2], xCH4 = dat[which1and2, xCH4.name], temp = dat[which1and2, temp], pres = dat[which1and2, pres], temp.std = temp.std, pres.std = pres.std, unit.temp = unit.temp, unit.pres = unit.pres, value = 'all', headspace = dat[which1and2, vol.hs.name], headcomp = headcomp, temp.init = temp.init, pres.init = pres.init, std.message = FALSE)[, c('vBg', 'vCH4')]
   }
 
   # Set time zero volumes to zero--necessary because xCH4 is always missing
-  dat[dat$mass.tot==0, c('vBg', 'vCH4')] <- 0
+  t0.idx <- starts$start & !is.na(dat$mass.tot) & dat$mass.tot == 0
+  dat[t0.idx, c('vBg', 'vCH4')] <- 0
 
   # Calculation of vCH4 by difference when cmethod = 'total' and interval = FALSE
   if(cmethod == 'total') {
-    dat[dat$mass.tot==0, c('vhsCH4')] <- 0
+    dat[t0.idx, c('vhsCH4')] <- 0
   }
 
   # Cumulative gas production and rates

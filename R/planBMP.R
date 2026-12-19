@@ -13,12 +13,17 @@ planBMP <- function(
   ) {
 
   # Check arguments
-  if((!is.na(m.inoc[1]) & !is.na(m.sub[1]) & !is.na(isr[1])) |
-     (!is.na(m.tot[1]) & !is.na(m.sub[1]) & !is.na(isr[1])) |
-     (!is.na(m.tot[1]) & !is.na(m.vs.sub[1]) & !is.na(isr[1])) |
-     (!is.na(m.tot[1]) & !is.na(m.inoc[1]) & !is.na(isr[1]))
-     ) {
-    stop('System is overdetermined! You cannot provide inoculum & substrate masses along with ISR.')
+  if (!missing(m.sub) && !missing(m.vs.sub) && any(!is.na(m.sub) & !is.na(m.vs.sub))) {
+    stop('System is overdetermined! You cannot provide both m.sub and m.vs.sub.')
+  }
+  n.spec <- (!is.na(isr)) + (!is.na(m.inoc)) + (!is.na(m.sub)) +
+            (if (!missing(m.tot)) !is.na(m.tot) else FALSE) +
+            (if (!missing(m.vs.sub)) !is.na(m.vs.sub) else FALSE)
+  if (any(n.spec > 2)) {
+    stop('System is overdetermined! Provide at most two of isr, m.inoc, m.sub, m.tot, and m.vs.sub.')
+  }
+  if (any(vs.inoc <= 0, na.rm = TRUE) || any(vs.sub <= 0, na.rm = TRUE) || any(isr <= 0, na.rm = TRUE)) {
+    stop('vs.inoc, vs.sub, and isr must be > 0.')
   }
 
   # Convert concentrations to g/g to make calculations simpler
@@ -100,11 +105,11 @@ planBMP <- function(
   vs.mix <- m.vs.tot/m.tot
   
   if(warn) {
-    if(any(vs.inoc > 1, vs.sub > 1)) warning('One or more VS concentration is > 1000 g/kg (100%).')
-    if(any(isr < 2)) warning('Inoculum-to-substrate ratio (isr argument) is < 2.')
-    if(any(isr > 4)) warning('Inoculum-to-substrate ratio (isr argument) is > 4.')
-    if(any(vs.mix < 0.02) | any(vs.mix > 0.06)) warning('Mixture VS concentration is not within 20 - 60 g/kg (2-6%).')
-    if(any(m.vs.sub < 2)) warning('Substrate VS mass is < 2 g.')
+    if(any(vs.inoc > 1, vs.sub > 1, na.rm = TRUE)) warning('One or more VS concentration is > 1000 g/kg (100%).')
+    if(any(isr < 2, na.rm = TRUE)) warning('Inoculum-to-substrate ratio (isr argument) is < 2.')
+    if(any(isr > 4, na.rm = TRUE)) warning('Inoculum-to-substrate ratio (isr argument) is > 4.')
+    if(any(vs.mix < 0.02, na.rm = TRUE) | any(vs.mix > 0.06, na.rm = TRUE)) warning('Mixture VS concentration is not within 20 - 60 g/kg (2-6%).')
+    if(any(m.vs.sub < 2, na.rm = TRUE)) warning('Substrate VS mass is < 2 g.')
   }
 
   # Make a matrix of results (needed in case call is vectorized)
@@ -126,8 +131,8 @@ planBMP <- function(
       res <- as.data.frame(res)
   }
 
-  # Check for negative results
-  if (any(res < 0)) {
+  # Check for negative or non-finite results
+  if (any(!is.finite(unlist(res))) || any(res < 0, na.rm = TRUE)) {
     stop('Specified conditions are impossible--check inputs!')
   }
 

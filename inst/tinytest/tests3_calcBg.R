@@ -36,9 +36,11 @@ cbg.man <- calcBgMan(sludgeTwoBiogas, temp = 30,
 
 final.man <- tapply(cbg.man$cvCH4, cbg.man$id, tail, 1)
 
-expect_equal(final.man[['1']],  166829.5, tolerance = 0.1)
-expect_equal(final.man[['7']],  262494.3, tolerance = 0.1)
-expect_equal(final.man[['14']], 445180.1, tolerance = 0.1)
+# Previously baked values were inflated 1013.25x because options(pres.std = 1, unit.pres = 'atm')
+# was interpreted as 1 mbar when unit.pres = 'mbar' was passed.
+expect_equal(final.man[['1']],  164.6479, tolerance = 0.001)
+expect_equal(final.man[['7']],  259.0617, tolerance = 0.001)
+expect_equal(final.man[['14']], 439.3586, tolerance = 0.001)
 
 # calcBgGrav --------------------------------------------------------------
 # From help file example: UQGravBiogas, longcombo structure
@@ -71,9 +73,11 @@ cbg.gd <- calcBgGD(UQGDBiogas,
 
 final.gd <- tapply(cbg.gd$cvCH4, cbg.gd$id, tail, 1)
 
-expect_equal(final.gd[['C1']], 814442.4, tolerance = 1)
-expect_equal(final.gd[['C2']], 811869.2, tolerance = 1)
-expect_equal(final.gd[['I1']], 163111.7, tolerance = 1)
+# Previously baked values were inflated 1013.25x and clamped raw xCH4 (~1.591) to 1.0
+# due to the options(pres.std = 1, unit.pres = 'atm') vs unit.pres = 'mbar' collision.
+expect_equal(final.gd[['C1']], 482.5838, tolerance = 0.001)
+expect_equal(final.gd[['C2']], 476.4272, tolerance = 0.001)
+expect_equal(final.gd[['I1']],  83.2649, tolerance = 0.001)
 
 # summBg ------------------------------------------------------------------
 # From help file example: vol/comp/setup datasets, inoculum subtraction,

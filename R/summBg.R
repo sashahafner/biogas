@@ -40,6 +40,7 @@ summBg <- function(
                    imethod = imethod,
                    extrap = extrap,
                    when = when,
+                   when.min = when.min,
                    rate.crit = rate.crit,
                    show.obs = show.obs,
                    show.rates = show.rates,
@@ -87,6 +88,7 @@ summBg <- function(
                    imethod = imethod,
                    extrap = extrap,
                    when = when[[i]],
+                   when.min = when.min,
                    rate.crit = rate.crit,
                    show.obs = show.obs,
                    show.rates = show.rates,
@@ -126,7 +128,7 @@ summBg <- function(
   setup <- as.data.frame(setup)
 
   # Argument revisions
-  if (tolower(when) == 'latest') {
+  if (!is.null(when) && length(when) == 1 && is.character(when) && tolower(when) == 'latest') {
     extrap <- TRUE
   }
 
@@ -275,11 +277,10 @@ summBg <- function(
       if(nrow(dc) > 1) {
         summ.inoc[summ.inoc[[id.name]] == i, vol.name] <- interp(dc[, time.name], dc[, vol.name], time.out = times.summ, method = imethod, extrap = extrap)
       } else {
-        if(dc[, time.name] == times.summ) {
-          summ.inoc[summ.inoc[[id.name]] == i, vol.name] <- dc[, vol.name]
-        } else {
-          summ.inoc[summ.inoc[[id.name]] == i, vol.name] <- NA
-          warning('There is only a single ', vol.name, ' value for reactor ', i, ', and it does not match the specified when (', when, '). Interpolation is not possible.')
+        match.t <- times.summ == dc[, time.name]
+        summ.inoc[summ.inoc[[id.name]] == i, vol.name] <- ifelse(match.t, dc[, vol.name], NA)
+        if (!all(match.t)) {
+          warning('There is only a single ', vol.name, ' value for reactor ', i, ', and it does not match the specified when (', paste(when, collapse = ', '), '). Interpolation is not possible.')
         }
       }
     }
@@ -385,7 +386,11 @@ summBg <- function(
       rr <- dd$rrvCH4/100
       tt <- dd[, time.name]
 
-      i1 <- which(rr <= cutoff)
+      if (rate.crit == 'net') {
+        i1 <- which(rr <= cutoff & dd[, vol.name] > 0)
+      } else {
+        i1 <- which(rr <= cutoff & dd[, paste0(vol.name, '.tot')] > 0)
+      }
       i1d <- diff(i1)
 
       if(length(i1d) > 0 & any(i1d > 1)) {
@@ -395,8 +400,19 @@ summBg <- function(
       }
 
       dur <- as.numeric(gsub('^.+p(.+)d', '\\1', when))
-      i3 <- i1[i2]
-      i3 <- which(tt - tt[i3 - 1] >= dur)[1]
+      if (length(i1) > 0) {
+        i3 <- i1[i2]
+        dt.dur <- if (inherits(tt, c('POSIXct', 'POSIXlt'))) {
+          as.numeric(difftime(tt, tt[i3 - 1], units = 'days'))
+        } else if (inherits(tt, 'difftime')) {
+          as.numeric(tt - tt[i3 - 1], units = 'days')
+        } else {
+          tt - tt[i3 - 1]
+        }
+        i3 <- which(dt.dur >= dur)[1]
+      } else {
+        i3 <- NA
+      }
 
       if(!is.na(i3)) {
         ss <- dd[i3, ]
@@ -414,14 +430,19 @@ summBg <- function(
     for(i in unique(s1times[, descrip.name])) {
 
       tt <- max(s1times[s1times[, descrip.name] == i, time.name], when.min)
-
-      for(j in unique(summ1[summ1[, descrip.name] == i, id.name])) {
-
-        if(max(summ1[summ1[, id.name] == j, time.name]) < tt) {
-          tt <- max(summ1[summ1[, id.name] == j, time.name])
+      ids.i <- unique(summ1[summ1[, descrip.name] == i, id.name])
+      tt.orig <- tt
+      for(j in ids.i) {
+        max.j <- max(summ1[summ1[, id.name] == j, time.name])
+        if(max.j < tt.orig) {
           pdnotyet <- c(pdnotyet, j)
         }
+        if(max.j < tt) {
+          tt <- max.j
+        }
+      }
 
+      for(j in ids.i) {
         ss <- summ1[summ1[, id.name] == j & summ1[, time.name] >= tt, ]
         if(nrow(ss) == 0) stop('when = "xpyd" problem. Call function again with show.rates = TRUE')
         idx <- idx + 1
@@ -442,7 +463,7 @@ summBg <- function(
   if(!is.null(norm.name)) {
 
     if(!is.null(norm.se.name)) {
-      summ1[, paste0(vol.name, '.se')] <- summ1[, vol.name]/summ1[, norm.name] * summ1[, norm.se.name]/summ1[, norm.name]
+      summ1[, paste0(vol.name, '.se')] <- abs(summ1[, vol.name]/summ1[, norm.name]) * summ1[, norm.se.name]/abs(summ1[, norm.name])
     } else {
       summ1[, paste0(vol.name, '.se')] <- 0
     }
@@ -470,21 +491,26 @@ summBg <- function(
       ddd <- summ1[summ1[, descrip.name] == i & summ1[, time.name] == j, ]
       n   <- sum(!is.na(ddd[, vol.name]))
 
+      se1 <- sd(ddd[, vol.name], na.rm = TRUE) / sqrt(n)
+      se2 <- mean(ddd[, 'se.inoc'], na.rm = TRUE)
+      se3 <- sqrt(sum(ddd[, paste0(vol.name, '.se')]^2, na.rm = TRUE) / n)
+
       row <- grp_keys[k, , drop = FALSE]
       row[, 'mean'] <- mean(ddd[, vol.name], na.rm = TRUE)
-      row[, 'se']   <- sqrt((sd(ddd[, vol.name], na.rm = TRUE)/sqrt(n))^2 +
-                            (sqrt(sum(ddd[, 'se.inoc']^2)/n))^2 +
-                            (sqrt(sum(ddd[, paste0(vol.name, '.se')]^2)/n))^2)
-      row[, 'sd']   <- row[, 'se'] * sqrt(n)
+      row[, 'se']   <- sqrt(se1^2 + se2^2 + se3^2)
+      row[, 'sd']   <- sqrt(sd(ddd[, vol.name], na.rm = TRUE)^2 + se2^2 + se3^2)
       row[, 'n']    <- n
 
       if(!is.null(inoc.name)) {
         row[, 'rsd.inoc'] <- ddd[1, 'rsd.inoc']
         row[, 'fv.inoc']  <- mean(ddd[, 'fv.inoc'], na.rm = TRUE)
-        row[, 'se1']      <- sd(ddd[, vol.name], na.rm = TRUE) / sqrt(n)
-        row[, 'se2']      <- sqrt(sum(ddd[, 'se.inoc']^2) / n)
-        row[, 'se3']      <- sqrt(sum(ddd[, paste0(vol.name, '.se')]^2) / n)
+      } else {
+        row[, 'rsd.inoc'] <- NA_real_
+        row[, 'fv.inoc']  <- NA_real_
       }
+      row[, 'se1'] <- se1
+      row[, 'se2'] <- se2
+      row[, 'se3'] <- se3
 
       row[, 'rate.crit.met'] <- if(!is.null(pdnotyet)) !any(ddd[, id.name] %in% pdnotyet) else TRUE
 

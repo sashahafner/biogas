@@ -11,7 +11,9 @@ vol2mol <- function(
   tp.message = TRUE
 ) {
 
-  gas <- toupper(gas)
+  idx <- match(tolower(gas), tolower(names(vol.mol)))
+  matched <- !is.na(idx)
+  gas[matched] <- names(vol.mol)[idx[matched]]
 
   checkArgClassValue(gas, expected.values = names(vol.mol))
 

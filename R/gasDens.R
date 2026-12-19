@@ -38,14 +38,16 @@ molMassMix <- function(rat) {
 # Get ratio of gases from e.g. 50N2:20CO2:30CH4
 # Returns named vector
 getGasRats <- function(comp) {
-  comps <- strsplit(comp, ':')[[1]]
-  # If leading 1 is missing, add it
-  comps <- gsub('^([[:alpha:]])', '1\\1', comps)
-  rat <- as.numeric(gsub('[[:alpha:]]+[[:digit:]]', '', comps))
-  rat <- rat/sum(rat)
-  names(rat) <- gsub('^[[:digit:]]+', '', comps)
-  names(rat) <- gsub('^\\.', '', names(rat))
-  names(rat) <- gsub('^[[:digit:]]+', '', names(rat))
+  comps <- trimws(strsplit(comp, ':')[[1]])
+  num.txt <- sub('[A-Za-z].*$', '', comps)
+  gas.names <- sub('^[^A-Za-z]*', '', comps)
+  num.txt[!nzchar(num.txt)] <- '1'
+  rat <- as.numeric(num.txt)
+  if (any(is.na(rat)) || any(!nzchar(gas.names))) {
+    stop('Could not parse gas composition string: ', comp)
+  }
+  rat <- rat / sum(rat)
+  names(rat) <- gas.names
   return(rat)
 }
 

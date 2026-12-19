@@ -25,7 +25,7 @@ function(
   # Henry's law constant (originally mol/kg-atm, note conversion to mol/kg-Pa as the second term)
   kh <- 10^(108.3865 + log10(1/101325) + 0.01985076*temp.k - 6919.53/temp.k - 40.45154*log10(temp.k) + 669365/temp.k^2)
   # Equilibrium constants
-  k1 <- 10^(-356.3094 - 0.06091964*temp.k + 21834.37/temp.k + 126.8330*log10(temp.k) - 1684915/temp.k^2)
+  k1 <- 10^(-356.3094 - 0.06091964*temp.k + 21834.37/temp.k + 126.8339*log10(temp.k) - 1684915/temp.k^2)
   k2 <- 10^(-107.8871 - 0.03252849*temp.k + 5151.79/temp.k + 38.92561*log10(temp.k) - 563713.9/temp.k^2)
   # Universal gas constant
   #R <- 0.082057  # Universal gas constant (atm L/mol-K)
@@ -85,7 +85,7 @@ function(
 
   } else if(method=='batch') {
     # CO2 partial pressure here is at infinite time, when solution is in equlibrium with biogas as produced, not a constant or average value
-    PCO2 <- nCO2/(nCO2 + nCH4)*(1 - P.H2O)
+    PCO2 <- nCO2/(nCO2 + nCH4)*(pres - P.H2O)
     # Concentrations of aqueous species from partial pressure of CO2
     mCO2 <- PCO2*kh
     mHCO3 <- mCO2*k1/(a.H*gHCO3)

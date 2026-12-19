@@ -48,6 +48,9 @@ cumBg <- function(
   ##unit.vol = getOption('unit.vol', 'ml'),
   ##unit.mass = getOption('unit.mass', 'g')
 ){
+  temp.std.missing <- missing(temp.std)
+  pres.std.missing <- missing(pres.std)
+
   .Deprecated(msg = paste0("'cumBg' is deprecated.\n",
     "Use 'calcBgVol' (volumetric), 'calcBgMan' (manometric), ",
     "'calcBgGrav' (gravimetric), or 'calcBgGD' (gas density) instead.\n",
@@ -76,6 +79,13 @@ cumBg <- function(
   checkArgClassValue(rh.resid.init, c('integer', 'numeric', 'NULL'), expected.range = c(0, 1))
   checkArgClassValue(unit.temp, 'character')
   checkArgClassValue(unit.pres, 'character')
+
+  if(pres.std.missing && !is.na(pres.std)) {
+    pres.std <- unitConvert(x = pres.std, unit = getOption('unit.pres', 'atm'), to = unit.pres)
+  }
+  if(temp.std.missing && !is.na(temp.std)) {
+    temp.std <- unitConvert(x = temp.std, unit = getOption('unit.temp', 'C'), to = unit.temp)
+  }
   checkArgClassValue(cmethod, 'character', expected.values = c('removed', 'total'))
   # Skip imethod, checked in interp
   checkArgClassValue(extrap, 'logical')
