@@ -31,7 +31,8 @@ airDens <- function(
   xair <- c((1 - xH2O) * xdryair, H2O = xH2O)
 
   # Density at 273.15 K and 1 atm
-  dens.std <- gasDens(xN2 = xair[['N2']], xO2 = xair[['O2']], xAr = xair[['Ar']], xH2O = xair[['H2O']])
+  xco2 <- if ('CO2' %in% names(xair)) xair[['CO2']] else 0
+  dens.std <- gasDens(xN2 = xair[['N2']], xO2 = xair[['O2']], xAr = xair[['Ar']], xCO2 = xco2, xH2O = xair[['H2O']])
 
   # Density at specified temperature and pressure
   dens <- 273.15 / temp.k * pres.pa / 101325 * dens.std

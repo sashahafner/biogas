@@ -195,7 +195,7 @@ predBg(form = NULL, mass = 1, mol = NULL, fs = 0, fd = 1,
 
   # Note that form can also be used for mixtures, but here it is 
   # molar ratios that are specified
-  predBg('(C6H10O5)5(C54H100O7)1)', mass = 1, 
+  predBg('(C6H10O5)5(C54H100O7)1', mass = 1, 
 	 fd = 0.8, fs = 0.1, conc.sub = 50, pH = 7.5, temp = 35, 
 	 value = "all")
   

@@ -37,6 +37,9 @@ calcBgGD <- function(
   unit.pres = getOption('unit.pres', 'atm')
 ){
 
+  temp.std.missing <- missing(temp.std)
+  pres.std.missing <- missing(pres.std)
+
   # Check arguments
   checkArgClassValue(dat, 'data.frame')
   checkArgClassValue(temp.vol, c('integer', 'numeric', 'character', 'NULL'))
@@ -58,7 +61,7 @@ calcBgGD <- function(
   checkArgClassValue(headcomp, 'character')
   checkArgClassValue(vmethod, 'character', expected.values = c('vol', 'volume', 'grav', 'gravimetric'))
   checkArgClassValue(comp.lim, c('integer', 'numeric'))
-  checkArgClassValue(comp.sub, c('logical', 'character'), expected.values = c(NA, 'lim', 'numeric'))
+  checkArgClassValue(comp.sub, c('logical', 'character'), expected.values = c(NA, 'lim'))
   # Skip imethod, checked in interp
   checkArgClassValue(addt0, 'logical')
   checkArgClassValue(extrap, 'logical')
@@ -70,6 +73,13 @@ calcBgGD <- function(
   checkArgClassValue(pres.std, c('integer', 'numeric'))
   checkArgClassValue(unit.temp, 'character')
   checkArgClassValue(unit.pres, 'character')
+
+  if(pres.std.missing && !is.na(pres.std)) {
+    pres.std <- unitConvert(x = pres.std, unit = getOption('unit.pres', 'atm'), to = unit.pres)
+  }
+  if(temp.std.missing && !is.na(temp.std)) {
+    temp.std <- unitConvert(x = temp.std, unit = getOption('unit.temp', 'C'), to = unit.temp)
+  }
 
   dat <- as.data.frame(dat)
   if (is.data.frame(headspace)) headspace <- as.data.frame(headspace)
@@ -127,8 +137,10 @@ calcBgGD <- function(
   # Add headspace if provided
   if(!is.null(headspace)) {
     if(is.numeric(headspace)) {
-     dat[, vol.hs.name] <- headspace
-    } else if(is.data.frame(headspace)) {       
+      if(is.null(vol.hs.name)) vol.hs.name <- 'vol.hs'
+      dat[, vol.hs.name] <- headspace
+    } else if(is.data.frame(headspace)) {
+      if(is.null(vol.hs.name)) stop('vol.hs.name must be provided when headspace is a data frame.')       
       # headspace needs id vol
       if(any(missing.col <- !c(id.name, vol.hs.name) %in% names(headspace))){
         stop('Columns with names matching id.name or vol.hs.name are not present in headspace data frame: ', c(id.name, vol.hs.name)[missing.col], '.')
@@ -169,21 +181,31 @@ calcBgGD <- function(
   # Calculate mass loss 
   dat <- massLoss(dat, time.name = time.name, m.pre.name = m.pre.name, m.post.name = m.post.name, id.name = id.name)
 
-  # Standardize measured biogas volume
-  # NTS: These are overwritten below. Might improve.
-  dat$vBg <- stdVol(dat[, vol.name], temp = dat[, temp.vol], pres = dat[, pres.vol], rh = rh, pres.std = pres.std, 
-                    temp.std = temp.std, unit.temp = unit.temp, unit.pres = unit.pres, 
+  # Sort before standardizing so row indices align across user-std and STP volumes
+  dat <- dat[order(dat[, id.name], dat[, time.name]), ]
+
+  # Standardize measured biogas volume to user standard conditions
+  dat$vBg <- stdVol(dat[, vol.name], temp = dat[, temp.vol], pres = dat[, pres.vol], rh = rh, pres.std = pres.std,
+                    temp.std = temp.std, unit.temp = unit.temp, unit.pres = unit.pres,
                     std.message = std.message)
 
+  # Standardize to dry 0 C, 1 atm for GDComp(), which assumes those conditions
+  vBg.stp <- stdVol(dat[, vol.name],
+                    temp = unitConvert(x = dat[, temp.vol], unit = unit.temp, to = 'K'),
+                    pres = unitConvert(x = dat[, pres.vol], unit = unit.pres, to = 'Pa'),
+                    rh = rh, temp.std = 273.15, pres.std = 101325,
+                    unit.temp = 'K', unit.pres = 'Pa', std.message = FALSE)
+
   # Calculate cumulative production
-  dat <- dat[order(dat[, id.name], dat[, time.name]), ]
   dat$cvBg <- ave(dat$vBg, dat[[id.name]], FUN = cumsum)
+  cvBg.stp <- ave(vBg.stp, dat[[id.name]], FUN = cumsum)
+  std.vol.stp <- if(averaging == 'cum') cvBg.stp else vBg.stp
 
   # Get biogas composition
   if(averaging != 'fin') {
 
-    dat[, comp.name] <- GDComp(mass = dat[, mass.name], vol = dat[, std.vol.name], temp = dat[, temp.grav], 
-                             pres = dat[, pres.grav], unit.temp = unit.temp, unit.pres = unit.pres) 
+    dat[, comp.name] <- GDComp(mass = dat[, mass.name], vol = std.vol.stp, temp = dat[, temp.grav],
+                             pres = dat[, pres.grav], unit.temp = unit.temp, unit.pres = unit.pres)
 
   } else {
 
@@ -197,19 +219,21 @@ calcBgGD <- function(
         vol.hs <- NULL
       }
 
-      if (sum(dat[which.id, mass.name] < 0)) {
-        stop(paste0('Mass *gain* found for ', dat[which.id, id.name][[1]], ' in position ', paste(iii <- which(dat[which.id, mass.name] < 0), collapse = ' '), '.\n See ', dat[which.id, m.post.name][[iii]]))
+      if (any(dat[which.id, mass.name] < 0, na.rm = TRUE)) {
+        iii <- which(dat[which.id, mass.name] < 0)
+        stop(paste0('Mass *gain* found for ', dat[which.id, id.name][[1]], ' in position ', paste(iii, collapse = ' '), '.\n See ', paste(dat[which.id, m.post.name][iii], collapse = ', ')))
       }
 
-      dat[which.id, comp.name] <- GDComp(mass = sum(dat[which.id, mass.name]), 
-                                         vol = sum(dat[which.id, std.vol.name]), 
-                                         temp = dat[which.id, temp.grav][1], 
-                                         pres = dat[which.id, pres.grav][1], 
+      last.idx <- length(which.id)
+      dat[which.id, comp.name] <- GDComp(mass = sum(dat[which.id, mass.name]),
+                                         vol = sum(std.vol.stp[which.id]),
+                                         temp = dat[which.id, temp.grav][last.idx],
+                                         pres = dat[which.id, pres.grav][last.idx],
                                          vol.hs = vol.hs,
                                          headcomp = headcomp,
                                          temp.init = temp.init, pres.init = pres.init,
                                          unit.temp = unit.temp, unit.pres = unit.pres)
-    } 
+    }
   }
 
   # Replace xCH4 values that are beyond limits in lim
@@ -217,16 +241,17 @@ calcBgGD <- function(
   dat[, paste0(comp.name, '.lim.flag')] <- ''
   if(all(!is.null(comp.lim)) & all(!is.na(comp.lim)) & is.numeric(comp.lim) & length(comp.lim) == 2) {
     comp.lim <- sort(comp.lim)
-    if(!is.na(comp.sub) & comp.sub == 'lim') {
-      dat[dat[, comp.name] < comp.lim[1], paste0(comp.name, '.lim.flag')] <- 'low'
-      dat[dat[, comp.name] > comp.lim[2], paste0(comp.name, '.lim.flag')] <- 'high'
-      dat[dat[, comp.name] < comp.lim[1], comp.name] <- comp.lim[1]
-      dat[dat[, comp.name] > comp.lim[2], comp.name] <- comp.lim[2]
+    comp.vals <- dat[, comp.name]
+    low.idx <- !is.na(comp.vals) & comp.vals < comp.lim[1]
+    high.idx <- !is.na(comp.vals) & comp.vals > comp.lim[2]
+    dat[low.idx, paste0(comp.name, '.lim.flag')] <- 'low'
+    dat[high.idx, paste0(comp.name, '.lim.flag')] <- 'high'
+    if(!is.na(comp.sub) && comp.sub == 'lim') {
+      dat[low.idx, comp.name] <- comp.lim[1]
+      dat[high.idx, comp.name] <- comp.lim[2]
     } else {
-      dat[!is.na(dat[, comp.name]) & dat[, comp.name] < comp.lim[1], paste0(comp.name, '.lim.flag')] <- 'low'
-      dat[!is.na(dat[, comp.name]) & dat[, comp.name] > comp.lim[2], paste0(comp.name, '.lim.flag')] <- 'high'
-      dat[!is.na(dat[, comp.name]) & dat[, comp.name] < comp.lim[1], comp.name] <- NA
-      dat[!is.na(dat[, comp.name]) & dat[, comp.name] > comp.lim[2], comp.name] <- NA
+      dat[low.idx, comp.name] <- NA
+      dat[high.idx, comp.name] <- NA
     }
   }
 
@@ -267,6 +292,10 @@ calcBgGD <- function(
       t0 <- data.frame(id = unique(dat[, id.name]), tt = 0, check.names = FALSE)
       names(t0) <- c(id.name, time.name)
       t0[, 'vBg'] <- t0[, 'vCH4'] <- 0
+      if (averaging == 'cum') {
+        t0[, 'cvBg'] <- t0[, 'cvCH4'] <- 0
+      }
+      dat <- rbindf(dat, t0)
     }
 
     # Calculate delta t, cumulative/interval volumes, and rates
@@ -313,40 +342,44 @@ calcBgGD <- function(
     }
 
     # Calculate biogas production
-    if(any(dat[, 'mass.tot'] < 0)) {
+    if(any(dat[, 'mass.tot'] < 0, na.rm = TRUE)) {
       whichones <- which(dat$mass.tot < 0)
       #dat[whichones <- which(dat$mass.tot < 0), 'mass.tot'] <- NA
       warning('Mass *gain* found for one or more observations.',
-              '\nMaximum of ', signif(min(dat$mass.tot), 2), ' from bottle ID ', dat[which.min(dat$mass.tot), id.name],
-              '\nSee ', 
-              paste('id.name column:', dat[whichones, id.name], ' and time.name column:', signif(dat[whichones - 1, time.name], 3), 'to', signif(dat[whichones, time.name], 3), sep = ' ', collapse = ', '), ' in dat data frame.\n Proceeding with gravimetric calculation anyway, but results should be checked.\n ')
+              '\nMaximum of ', signif(min(dat$mass.tot, na.rm = TRUE), 2), ' from bottle ID ', dat[which.min(dat$mass.tot), id.name],
+              '\nSee ',
+              paste('id.name column:', dat[whichones, id.name], ' and time.name column:', signif(dat[pmax(whichones - 1, 1), time.name], 3), 'to', signif(dat[whichones, time.name], 3), sep = ' ', collapse = ', '), ' in dat data frame.\n Proceeding with gravimetric calculation anyway, but results should be checked.\n ')
     }
 
-    # Calculate CH4 production from vBg calculated above
+    # Calculate CH4 production from mass loss (honoring vented.mass via mass.name)
     if (averaging == 'cum') {
-      dat[, c('cvBg', 'cvCH4')] <- mass2vol(mass = dat[, 'cmass.tot'], xCH4 = dat[, comp.name], 
-                                          temp = dat[, temp.grav], pres = dat[, pres.grav], 
-                                          temp.std = temp.std, pres.std = pres.std, 
-                                          unit.temp = unit.temp, unit.pres = unit.pres, 
+      dat[, c('cvBg', 'cvCH4')] <- mass2vol(mass = dat[, mass.name], xCH4 = dat[, comp.name],
+                                          temp = dat[, temp.grav], pres = dat[, pres.grav],
+                                          temp.std = temp.std, pres.std = pres.std,
+                                          unit.temp = unit.temp, unit.pres = unit.pres,
                                           value = 'all', std.message = FALSE)[, c('vBg', 'vCH4')]
     } else {
-      dat[, c('vBg', 'vCH4')] <- mass2vol(mass = dat[, 'mass.tot'], xCH4 = dat[, comp.name], 
-                                          temp = dat[, temp.grav], pres = dat[, pres.grav], 
-                                          temp.std = temp.std, pres.std = pres.std, 
-                                          unit.temp = unit.temp, unit.pres = unit.pres, 
+      dat[, c('vBg', 'vCH4')] <- mass2vol(mass = dat[, mass.name], xCH4 = dat[, comp.name],
+                                          temp = dat[, temp.grav], pres = dat[, pres.grav],
+                                          temp.std = temp.std, pres.std = pres.std,
+                                          unit.temp = unit.temp, unit.pres = unit.pres,
                                           value = 'all', std.message = FALSE)[, c('vBg', 'vCH4')]
     }
 
+    # start is binary, used to track first observation for each bottle, considered the start
+    dat <- dat[order(dat[, id.name], dat[, time.name]), ]
+    starts <- dat[, c(id.name, time.name)]
+    starts$start <- c(TRUE, starts[-1, id.name] != starts[-nrow(starts), id.name])
 
     # Set time zero volumes to zero--necessary because xCH4 is always missing
+    t0.idx <- starts$start & !is.na(dat[, mass.name]) & dat[, mass.name] == 0
     if (averaging == 'cum') {
-      dat[dat$mass.tot==0, c('cvBg', 'cvCH4')] <- 0
+      dat[t0.idx, c('cvBg', 'cvCH4')] <- 0
     } else {
-      dat[dat$mass.tot==0, c('vBg', 'vCH4')] <- 0
+      dat[t0.idx, c('vBg', 'vCH4')] <- 0
     }
 
     # Cumulative gas production and rates
-    dat <- dat[order(dat[, id.name], dat[, time.name]), ]
     dt <- calcDeltaT(dat, id.name, time.name, quiet = TRUE)
 
     # Calculate cumulative or interval production
@@ -362,13 +395,7 @@ calcBgGD <- function(
     dat <- calcRates(dat, dt, have.comp = TRUE)
 
     # Sort results
-    dat <- dat[order(dat[, id.name], dat[, time.name]), ]
     rownames(dat) <- 1:nrow(dat)
-
-    # start is binary, used to track first observation for each bottle, considered the start
-    starts <- dat[, c(id.name, time.name)]
-    starts$start <- FALSE
-    starts[c(TRUE, starts[-1, id.name] != starts[-nrow(starts), id.name]), 'start'] <- TRUE
 
     # Drop time 0 or initial times, works even if time column not recognized
     # Seems to rely on addition of time 0 above if missing in input

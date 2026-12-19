@@ -7,8 +7,8 @@ watVap <- function(
 
   # Saturated vapor pressure of water
   
-  if(any(temp.k < 273.15 | temp.k > 373.15)) 
-    warning('in low level function WatVap(), temp.k is ', temp.k, ' K. Is this really correct?')
+  if(any(temp.k < 273.15 | temp.k > 373.15, na.rm = TRUE)) 
+    warning('in low level function watVap(), temp.k ranges from ', min(temp.k, na.rm = TRUE), ' K to ', max(temp.k, na.rm = TRUE), ' K. Is this really correct?')
 
   ## This is based on NIST parameter values from Gubkov, Fermor, et al. 1964: 6.20963 2354.731 7.559
   #                                                                            A      B         C

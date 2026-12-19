@@ -14,63 +14,100 @@ function(
 
   # Remove spaces
   form <- gsub(' ', '', form)
+  if (!nzchar(form)) stop('Empty chemical formula.')
 
-  # Add implied coefficients of 1 (also after ")")
-  form <- gsub('([a-zA-Z\\)])([A-Z\\)\\(])', '\\11\\2', form)
-  form <- gsub('([a-zA-Z\\)])([A-Z\\)\\(])', '\\11\\2', form) # Repeated for e.g., COOH
-  form <- gsub('([a-zA-Z\\)])$', '\\11', form)
+  all.lower <- !grepl('[A-Z]', form)
+  n <- nchar(form)
+  pos <- 1L
 
-  # Find parentheses and remove them, multipying coefficients inside by coefficient at end
-  # So (CH2)2 ---> C2H4
-  # First add ( after N), e.g., (CH2)2CH3 ---> (CH2)2(CH3 for separation below
-  form <- gsub('(\\)[0-9\\.]+)', '\\1(', form)
-  # Drop extra (
-  form <- gsub('^\\(', '', form)
-  form <- gsub('\\($', '', form)
-  form <- gsub('\\(\\(', '(', form)
-  s1  <- strsplit(form, '\\(')[[1]]
+  readNum <- function() {
+    sub <- substring(form, pos)
+    m <- regexpr('^[0-9]*\\.[0-9]+|^[0-9]+', sub)
+    if (m == 1L) {
+      len <- attr(m, 'match.length')
+      val <- as.numeric(substring(form, pos, pos + len - 1L))
+      pos <<- pos + len
+      return(val)
+    }
+    return(1)
+  }
 
-  # Build up elementwise formula piecewise
-  formpw <- NULL
-  for(i in 1:length(s1)) {
-    xx <- s1[i]
-    if(grepl('\\)', xx)) {
-      nn <- as.numeric(gsub('.+\\)','',xx))
-      ff <- gsub('\\).+', '', xx)
-      cc <- nn*as.numeric(strsplit(ff, '[A-Za-z]+')[[1]][-1])
-      ee <- strsplit(ff, '[0-9.]+')[[1]]
-      formpw <- paste0(formpw, paste0(ee, cc, collapse = ''))
+  addCount <- function(counts, elem, cnt) {
+    if (elem %in% names(counts)) {
+      counts[elem] <- counts[elem] + cnt
     } else {
-      formpw <- paste0(formpw, xx)
+      counts[elem] <- cnt
+    }
+    counts
+  }
+
+  # Optional leading stoichiometric coefficient
+  lead.mult <- readNum()
+
+  # Stack-based parser supporting arbitrary nested parentheses
+  stack <- list(numeric(0))
+  while (pos <= n) {
+    ch <- substring(form, pos, pos)
+    if (ch == '(') {
+      pos <- pos + 1L
+      stack[[length(stack) + 1L]] <- numeric(0)
+    } else if (ch == ')') {
+      if (length(stack) == 1L) {
+        stop('Unmatched closing parenthesis in formula: ', form.orig)
+      }
+      pos <- pos + 1L
+      mult <- readNum()
+      top <- stack[[length(stack)]] * mult
+      stack <- stack[-length(stack)]
+      cur <- stack[[length(stack)]]
+      for (el in names(top)) {
+        cur <- addCount(cur, el, top[[el]])
+      }
+      stack[[length(stack)]] <- cur
+    } else if ((all.lower && grepl('^[a-z]$', ch)) || (!all.lower && grepl('^[A-Z]$', ch))) {
+      sub <- substring(form, pos)
+      pat <- if (all.lower) '^[a-z]' else '^[A-Z][a-z]*'
+      m <- regexpr(pat, sub)
+      len <- attr(m, 'match.length')
+      elem <- substring(form, pos, pos + len - 1L)
+      pos <- pos + len
+      cnt <- readNum()
+      cur <- stack[[length(stack)]]
+      stack[[length(stack)]] <- addCount(cur, elem, cnt)
+    } else {
+      stop('Unexpected character "', ch, '" in formula: ', form.orig)
     }
   }
 
-  form <- formpw
+  if (length(stack) != 1L) {
+    stop('Unmatched opening parenthesis in formula: ', form.orig)
+  }
 
-  # Extract integer coefficients 
-  cc <- as.numeric(strsplit(form, '[A-Za-z]+')[[1]][-1])
-  names(cc) <- strsplit(form, '[0-9.]+')[[1]]
+  cc <- stack[[1L]] * lead.mult
+  if (length(cc) == 0L) {
+    stop('No elements found in formula: ', form.orig)
+  }
 
   # Sort out elements to return
-  if(is.null(elements)) elements <- unique(names(cc))
+  if (is.null(elements)) elements <- unique(names(cc))
   fc <- numeric(length(elements))
   names(fc) <- elements
 
-  # Fill in fc, summing elements of cc if required (if elements are repeated)
-  for(i in elements) {
-    for(j in 1:length(cc)) {
-      if(names(cc)[j]==i) fc[i] <- fc[i] + cc[j]
-    }
+  for (el in intersect(elements, names(cc))) {
+    fc[el] <- cc[[el]]
   }
 
   # Simplify form based on fc (for output only)
-  # format() is for the rare case with something like C0.00001, to avoid C1e-5 which will result in an error
-  form <- paste0(names(fc), format(signif(fc/min(fc), cdigits), scientific = FALSE), collapse = '')
-  # Drop spaces that come in with format(...scientific = FALSE) (scipen fix)
-  form <- gsub(' ', '', form)
-  # And drop coefficients of 1
-  form <- gsub('([a-zA-Z])1([a-zA-Z])', '\\1\\2', form)
-  form <- gsub('([a-zA-Z])1$', '\\1', form)
+  fc.pos <- fc[fc > 0]
+  if (length(fc.pos) > 0L) {
+    vals <- signif(fc.pos / min(fc.pos), cdigits)
+    val.txt <- vapply(vals, function(v) {
+      if (v == 1) '' else gsub(' ', '', format(v, scientific = FALSE))
+    }, character(1))
+    form <- paste0(names(fc.pos), val.txt, collapse = '')
+  } else {
+    form <- ''
+  }
   
   # Check for minimum set of elements
   if(!is.null(min.elements)) if(any(!min.elements %in% names(fc)) | any(fc[min.elements] == 0)) stop('Minimum elements required are ', min.elements, ' (from min.elements argument), but form is ', form.orig, ', interpreted as ', form)

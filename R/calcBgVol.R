@@ -34,6 +34,9 @@ calcBgVol <- function(
   quiet = FALSE
 ){
   
+  temp.std.missing <- missing(temp.std)
+  pres.std.missing <- missing(pres.std)
+
   # Check arguments
   checkArgClassValue(dat, 'data.frame')
   checkArgClassValue(comp, c('data.frame', 'NULL'))
@@ -62,6 +65,13 @@ calcBgVol <- function(
   checkArgClassValue(pres.std, c('integer', 'numeric'))
   checkArgClassValue(unit.temp, 'character')
   checkArgClassValue(unit.pres, 'character')
+
+  if(pres.std.missing && !is.na(pres.std)) {
+    pres.std <- unitConvert(x = pres.std, unit = getOption('unit.pres', 'atm'), to = unit.pres)
+  }
+  if(temp.std.missing && !is.na(temp.std)) {
+    temp.std <- unitConvert(x = temp.std, unit = getOption('unit.temp', 'C'), to = unit.temp)
+  }
 
   dat <- as.data.frame(dat)
   if (is.data.frame(comp)) comp <- as.data.frame(comp)
@@ -190,7 +200,7 @@ calcBgVol <- function(
   # Standardize total gas volumes
   # Note that temperature and pressure units are not converted at all in cumBgVol (but are in stdVol)
   if(!standardized) {
-    if(!is.null(temp) | !is.null(pres)) {
+    if(!is.null(temp) && !is.null(pres)) {
         dat$vBg <- stdVol(dat[, vol.name], temp = dat[, temp], pres = dat[, pres], rh = rh, 
                           pres.std = pres.std, temp.std = temp.std, unit.temp = unit.temp, 
                           unit.pres = unit.pres, std.message = std.message)

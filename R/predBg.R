@@ -35,7 +35,7 @@ predBg <- function(
   fe <- 1 - fs
   
   # If COD is given and there is no form, just return CH4 volume in mL
-  if(!missing(COD) & missing(form)) {
+  if(!is.null(COD) && is.null(form)) {
     #vCH4 <- fd*fe*COD*vol.mol['CH4']*0.5/(molMass('O')*2)
     vCH4 <- fd*fe*COD*vol.mol['CH4']/(molMass('O2')*2)
     vCH4 <- as.vector(vCH4)
@@ -47,23 +47,23 @@ predBg <- function(
   } 
 
   # If COD and form are both given, calculate mass and mol
-  if(!missing(COD) & !missing(form)) {
+  if(!is.null(COD) && !is.null(form)) {
     mass <- COD/calcCOD(form)
   }
 
   # Read chemical formula
-  if(!missing(form)) {
-    if(missing(shortform)) shortform <- FALSE
-    if(!missing(mol) & shortform) warning('You specified quantity using the \'mol\' argument but also asked for chemical formula simplification using \'shortform\'.\nNote that the \'mol\' quantity is applied using the new (returned) formula.')
+  if(!is.null(form)) {
+    if(is.null(shortform)) shortform <- FALSE
+    if(!is.null(mol) && shortform) warning('You specified quantity using the \'mol\' argument but also asked for chemical formula simplification using \'shortform\'.\nNote that the \'mol\' quantity is applied using the new (returned) formula.')
   
     # Capitalize form
     for(i in 1:length(form)) {
       if(grepl('^[a-z]', form[i])) form[i] <- toupper(form[i])
     }
 
-  } else if(!missing(mcomp)) {
-    if(missing(shortform)) shortform <- TRUE
-    if(!missing(mol) & shortform) warning('You specified quantity using the \'mol\' argument but also asked for chemical formula simplification using \'shortform\'.\nNote that the \'mol\' quantity is applied using the new (returned) formula.')
+  } else if(!is.null(mcomp)) {
+    if(is.null(shortform)) shortform <- TRUE
+    if(!is.null(mol) && shortform) warning('You specified quantity using the \'mol\' argument but also asked for chemical formula simplification using \'shortform\'.\nNote that the \'mol\' quantity is applied using the new (returned) formula.')
 
     # Make sure it is a vector. Cannot provide multiple values for mcomp.
     if(!is.vector(mcomp)) stop('mcomp can only be a vector, and can only be used to specify a single composition.')
@@ -95,6 +95,10 @@ predBg <- function(
     mcnames[names(mforms)] <- mforms
     names(mcomp) <- mcnames
 
+    if (any(mcomp < 0, na.rm = TRUE)) stop('mcomp values must be non-negative.')
+    mcomp <- mcomp[!is.na(mcomp) & mcomp > 0]
+    if (length(mcomp) == 0) stop('mcomp must contain at least one positive value.')
+
     # Get molar masses and convert mass values in mcomp to moles
     mcomp <- mcomp/molMass(names(mcomp))
     mcomp <- signif(mcomp/min(mcomp), 4)
@@ -120,7 +124,7 @@ predBg <- function(
   mmass <- mapply(molMass, form, USE.NAMES = FALSE)
 
   # Moles and mass of substrate, if mol is provided, it will override default mass
-  if(missing(mol)) mol <- mass/mmass else mass <- mol*mmass
+  if(is.null(mol)) mol <- mass/mmass else mass <- mol*mmass
 
   # Calculate COD'
   COD <- mapply(calcCOD, form, USE.NAMES = FALSE)*mass
@@ -205,7 +209,8 @@ predBg <- function(
   fCH4 <- nCH4/(nCH4 + nCO2)
 
   # Partition CO2 between headspace and solution if H2O mass, pH, and temperature are available
-  if(!missing(conc.sub)[1] & !missing(pH)[1] & !missing(temp)[1] & all(nCO2 > 1E-8)) {
+  if(!is.null(conc.sub) && !is.null(pH) && !is.null(temp) && all(nCO2 > 1E-8)) {
+    if(any(conc.sub <= 0, na.rm = TRUE)) stop('conc.sub must be > 0 for CO2 partitioning.')
     # Note that method is hard-wired to 'cont' for now. 
     out <- t(mapply(partCO2, nCO2 = nCO2, nCH4 = nCH4, mass.H2O = mass/conc.sub, temp.c = temp, pH = pH, mu = mu, pres = 101325, method = 'cont', value = 'all', USE.NAMES = FALSE))
     nCO2Bg <- out[, 'nCO2Bg']

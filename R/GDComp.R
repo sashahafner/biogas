@@ -50,6 +50,9 @@ GDComp <- function(
   # Correct mass loss and measured volume for headspace flushing gas 
   # Note: assumes all flushing gas has been removed and headspace contains only biogas at fixed composition under same temperature and pressure as vol
   if(!is.null(vol.hs)) {
+    if(is.null(temp.init) || is.null(pres.init)) {
+      stop('Both temp.init and pres.init must be provided when vol.hs is used.')
+    }
     message('Initial headspace gas (flushing gas) correction included.')
 
     vol.hs <- stdVol(vol.hs, temp = temp.init.k, pres = pres.init.pa, rh = 0, temp.std = 273.15, pres.std = 101325, unit.pres = 'Pa', unit.temp = 'K', std.message = FALSE)
